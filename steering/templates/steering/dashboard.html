@@ -1,0 +1,411 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Volante Háptico · Simulador de Atuador</title>
+  <style>
+    :root {
+      --bg: #05060a;
+      --bg-2: #0a0d16;
+      --panel: rgba(14, 18, 30, 0.72);
+      --line: rgba(120, 160, 220, 0.14);
+      --txt: #e8eefc;
+      --txt-dim: #7c89a8;
+      --blue: #19b2ff;
+      --blue-soft: #0c7bd4;
+      --red: #ff2d55;
+      --red-soft: #c00f33;
+      --amber: #ffb020;
+      --amp: 0px;            /* amplitude de vibração (px), setada via JS */
+      --glow: var(--blue);   /* cor do glow corrente */
+      --glow-strength: 10px;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; }
+    body {
+      background:
+        radial-gradient(1200px 600px at 78% -10%, rgba(25,178,255,0.10), transparent 60%),
+        radial-gradient(900px 500px at 12% 110%, rgba(255,45,85,0.08), transparent 55%),
+        var(--bg);
+      color: var(--txt);
+      font-family: "Segoe UI", "Inter", system-ui, sans-serif;
+      letter-spacing: 0.2px;
+      min-height: 100%;
+    }
+    a { color: var(--blue); }
+
+    /* ------- header ------- */
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 18px 28px;
+      border-bottom: 1px solid var(--line);
+      background: linear-gradient(180deg, rgba(10,13,22,0.9), transparent);
+      backdrop-filter: blur(6px);
+    }
+    .brand { display: flex; align-items: center; gap: 14px; }
+    .brand .logo {
+      width: 38px; height: 38px; color: var(--blue);
+      filter: drop-shadow(0 0 8px rgba(25,178,255,0.6));
+    }
+    .brand h1 { font-size: 17px; margin: 0; font-weight: 700; letter-spacing: 1px; }
+    .brand p { margin: 2px 0 0; font-size: 11.5px; color: var(--txt-dim); text-transform: uppercase; letter-spacing: 2px; }
+
+    .conn { display: flex; align-items: center; gap: 9px; font-size: 12.5px; color: var(--txt-dim); }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--txt-dim); box-shadow: 0 0 0 transparent; }
+    .conn.live .dot { background: var(--blue); box-shadow: 0 0 10px var(--blue); animation: blink 1.4s ease-in-out infinite; }
+    .conn.down .dot { background: var(--red); box-shadow: 0 0 10px var(--red); }
+    @keyframes blink { 50% { opacity: 0.35; } }
+
+    /* ------- layout ------- */
+    main {
+      display: grid; grid-template-columns: 1.4fr 1fr; gap: 22px;
+      max-width: 1240px; margin: 26px auto; padding: 0 26px 50px;
+    }
+    @media (max-width: 920px) { main { grid-template-columns: 1fr; } }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      padding: 22px;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.03), 0 18px 40px rgba(0,0,0,0.45);
+    }
+    .panel h2 {
+      margin: 0 0 16px; font-size: 12px; letter-spacing: 2.5px;
+      text-transform: uppercase; color: var(--txt-dim); font-weight: 600;
+    }
+
+    /* ------- hero do volante ------- */
+    .hero { display: flex; flex-direction: column; align-items: center; gap: 18px; }
+    .wheel-stage {
+      position: relative; width: 320px; height: 320px;
+      display: grid; place-items: center;
+    }
+    .wheel-stage .ring-glow {
+      position: absolute; inset: 14px; border-radius: 50%;
+      border: 2px solid var(--glow);
+      box-shadow: 0 0 var(--glow-strength) var(--glow), inset 0 0 var(--glow-strength) var(--glow);
+      opacity: 0.55; transition: border-color .3s, box-shadow .15s;
+    }
+    .wheel-stage.vibrating .ring-glow { animation: pulse-ring 1.1s ease-in-out infinite; }
+    @keyframes pulse-ring { 50% { opacity: 0.95; } }
+
+    .wheel {
+      width: 240px; height: 240px; color: var(--glow);
+      filter: drop-shadow(0 0 calc(var(--glow-strength) * 0.8) var(--glow));
+      transition: color .3s, filter .15s;
+      will-change: transform;
+    }
+    .wheel-stage.vibrating .wheel { animation: shake 0.07s linear infinite; }
+    @keyframes shake {
+      0%   { transform: translate(0,0) rotate(0deg); }
+      25%  { transform: translate(calc(var(--amp) * -1), calc(var(--amp) * 0.5)) rotate(calc(var(--amp) * -0.12)); }
+      50%  { transform: translate(calc(var(--amp) * 0.8), calc(var(--amp) * -0.6)) rotate(calc(var(--amp) * 0.14)); }
+      75%  { transform: translate(calc(var(--amp) * -0.6), calc(var(--amp) * 0.7)) rotate(calc(var(--amp) * -0.1)); }
+      100% { transform: translate(0,0) rotate(0deg); }
+    }
+
+    .status-msg {
+      font-size: 18px; font-weight: 700; text-align: center; min-height: 24px;
+      color: var(--glow); text-shadow: 0 0 14px var(--glow);
+      transition: color .3s;
+    }
+    .severity-badge {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 6px 16px; border-radius: 999px; font-size: 12px; font-weight: 700;
+      letter-spacing: 2px; text-transform: uppercase;
+      border: 1px solid var(--glow); color: var(--glow);
+      background: color-mix(in srgb, var(--glow) 12%, transparent);
+    }
+
+    /* ------- barra de intensidade ------- */
+    .intensity-wrap { width: 100%; max-width: 300px; }
+    .intensity-head { display: flex; justify-content: space-between; font-size: 12px; color: var(--txt-dim); margin-bottom: 6px; }
+    .intensity-head b { color: var(--glow); font-size: 14px; }
+    .bar { height: 12px; border-radius: 8px; background: rgba(255,255,255,0.06); overflow: hidden; border: 1px solid var(--line); }
+    .bar > i {
+      display: block; height: 100%; width: 0%;
+      background: linear-gradient(90deg, var(--blue), var(--glow));
+      box-shadow: 0 0 12px var(--glow);
+      transition: width .25s ease, background .3s;
+    }
+
+    /* ------- métricas ------- */
+    .metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .metric {
+      background: var(--bg-2); border: 1px solid var(--line); border-radius: 12px;
+      padding: 13px 15px;
+    }
+    .metric label { display: block; font-size: 10.5px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--txt-dim); }
+    .metric span { display: block; font-size: 20px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+
+    /* ------- controles ------- */
+    .controls { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
+    button.ctl {
+      flex: 1 1 auto; min-width: 110px; cursor: pointer;
+      padding: 12px 14px; border-radius: 11px; font-size: 12.5px; font-weight: 700;
+      letter-spacing: 1px; text-transform: uppercase;
+      background: var(--bg-2); color: var(--txt);
+      border: 1px solid var(--line);
+      transition: transform .08s, border-color .2s, box-shadow .2s, color .2s;
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    }
+    button.ctl svg { width: 16px; height: 16px; }
+    button.ctl:hover { transform: translateY(-2px); }
+    button.ctl:active { transform: translateY(0); }
+    button.ctl.blue:hover { border-color: var(--blue); color: var(--blue); box-shadow: 0 0 16px rgba(25,178,255,0.35); }
+    button.ctl.amber:hover { border-color: var(--amber); color: var(--amber); box-shadow: 0 0 16px rgba(255,176,32,0.35); }
+    button.ctl.red:hover { border-color: var(--red); color: var(--red); box-shadow: 0 0 16px rgba(255,45,85,0.4); }
+
+    /* ------- timeline ------- */
+    .timeline { display: flex; flex-direction: column; gap: 8px; max-height: 360px; overflow-y: auto; }
+    .ev {
+      display: grid; grid-template-columns: 10px 1fr auto; gap: 12px; align-items: center;
+      padding: 10px 12px; border-radius: 10px; background: var(--bg-2); border: 1px solid var(--line);
+      animation: slidein .25s ease;
+    }
+    @keyframes slidein { from { opacity: 0; transform: translateX(-8px); } }
+    .ev .tag { width: 8px; height: 8px; border-radius: 50%; }
+    .ev .tag.normal { background: var(--blue); box-shadow: 0 0 8px var(--blue); }
+    .ev .tag.warning { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+    .ev .tag.alert { background: var(--red); box-shadow: 0 0 8px var(--red); }
+    .ev .label { font-size: 13px; }
+    .ev .label small { color: var(--txt-dim); display: block; font-size: 11px; }
+    .ev .when { font-size: 11px; color: var(--txt-dim); font-variant-numeric: tabular-nums; }
+    .timeline:empty::after { content: "Sem eventos ainda — aguardando o detector…"; color: var(--txt-dim); font-size: 13px; }
+
+    .hint { font-size: 11.5px; color: var(--txt-dim); margin-top: 14px; line-height: 1.6; }
+    .hint code { background: var(--bg-2); padding: 2px 6px; border-radius: 5px; color: var(--blue); border: 1px solid var(--line); }
+
+    /* flash de tela inteira em alerta crítico */
+    #screenflash {
+      position: fixed; inset: 0; pointer-events: none; opacity: 0;
+      box-shadow: inset 0 0 200px 40px var(--red); transition: opacity .2s; z-index: 99;
+    }
+    #screenflash.on { animation: flash 0.9s ease-in-out infinite; }
+    @keyframes flash { 0%,100% { opacity: 0; } 50% { opacity: 0.5; } }
+  </style>
+</head>
+<body data-auth="{{ auth_required|yesno:'true,false' }}">
+  <div id="screenflash"></div>
+
+  <header>
+    <div class="brand">
+      <!-- ícone volante (logo) -->
+      <svg class="logo" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="6">
+        <circle cx="50" cy="50" r="42"/>
+        <circle cx="50" cy="50" r="11" fill="currentColor" stroke="none"/>
+        <path d="M50 61 V88 M39 53 L12 66 M61 53 L88 66"/>
+      </svg>
+      <div>
+        <h1>VOLANTE HÁPTICO</h1>
+        <p>Atuador simulado · co-piloto anti-fadiga</p>
+      </div>
+    </div>
+    <div id="conn" class="conn down">
+      <span class="dot"></span>
+      <span id="conn-text">conectando…</span>
+    </div>
+  </header>
+
+  <main>
+    <!-- COLUNA ESQUERDA: o volante -->
+    <section class="panel hero">
+      <h2 style="align-self:flex-start">Dispositivo · Volante</h2>
+
+      <div id="stage" class="wheel-stage">
+        <div class="ring-glow"></div>
+        <!-- ícone volante (hero) -->
+        <svg id="wheel" class="wheel" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round">
+          <circle cx="50" cy="50" r="44"/>
+          <circle cx="50" cy="50" r="34" opacity="0.35"/>
+          <circle cx="50" cy="50" r="12" fill="currentColor" stroke="none"/>
+          <path d="M50 62 V90 M40 54 L11 69 M60 54 L89 69" stroke-width="6"/>
+        </svg>
+      </div>
+
+      <div id="status-msg" class="status-msg">Volante em repouso</div>
+      <div><span id="severity-badge" class="severity-badge">NORMAL</span></div>
+
+      <div class="intensity-wrap">
+        <div class="intensity-head">
+          <span>Intensidade da vibração</span>
+          <b id="intensity-pct">0%</b>
+        </div>
+        <div class="bar"><i id="intensity-bar"></i></div>
+      </div>
+    </section>
+
+    <!-- COLUNA DIREITA: métricas, controles, timeline -->
+    <section style="display:flex; flex-direction:column; gap:22px;">
+      <div class="panel">
+        <h2>Telemetria do atuador</h2>
+        <div class="metrics">
+          <div class="metric"><label>Frequência motor</label><span id="m-freq">0 Hz</span></div>
+          <div class="metric"><label>Padrão</label><span id="m-pattern">—</span></div>
+          <div class="metric"><label>EAR (último)</label><span id="m-ear">—</span></div>
+          <div class="metric"><label>MAR (último)</label><span id="m-mar">—</span></div>
+          <div class="metric"><label>Frames consec.</label><span id="m-consec">0</span></div>
+          <div class="metric"><label>Total de alertas</label><span id="m-alerts">0</span></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>Simular evento (teste)</h2>
+        <div class="controls">
+          <button class="ctl blue" onclick="simulate('normal')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg>
+            Normal
+          </button>
+          <button class="ctl amber" onclick="simulate('warning')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
+            Atenção
+          </button>
+          <button class="ctl red" onclick="simulate('alert')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 4h.01"/></svg>
+            Alerta
+          </button>
+          <button class="ctl blue" onclick="resetDevice()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5"/></svg>
+            Reset
+          </button>
+        </div>
+        <p class="hint">
+          O detector de fadiga deve apontar para cá: rode<br>
+          <code>driver-fatigue run --dashboard {{ request.scheme }}://{{ request.get_host }}</code><br>
+          ou configure <code>http_webhook.url = .../api/events</code>.
+        </p>
+      </div>
+
+      <div class="panel">
+        <h2>Eventos recebidos</h2>
+        <div id="timeline" class="timeline"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const AUTH_REQUIRED = document.body.dataset.auth === "true";
+    const POLL_MS = 700;
+
+    const THEME = {
+      normal:  { glow: "#19b2ff", strength: "10px" },
+      warning: { glow: "#ffb020", strength: "18px" },
+      alert:   { glow: "#ff2d55", strength: "30px" },
+    };
+
+    const $ = (id) => document.getElementById(id);
+    const stage = $("stage"), wheel = $("wheel"), conn = $("conn");
+    let lastEventAt = null;
+
+    function applyState(d) {
+      const sev = d.severity || "normal";
+      const theme = THEME[sev] || THEME.normal;
+      const root = document.documentElement.style;
+      root.setProperty("--glow", theme.glow);
+      root.setProperty("--glow-strength", theme.strength);
+
+      // amplitude da vibração proporcional à intensidade (até ~7px)
+      const amp = (d.vibrating ? d.intensity : 0) * 7;
+      root.setProperty("--amp", amp.toFixed(2) + "px");
+
+      stage.classList.toggle("vibrating", !!d.vibrating);
+      // frequência do motor controla a velocidade do tremor
+      if (d.vibrating && d.frequency_hz > 0) {
+        wheel.style.animationDuration = Math.max(0.04, 1 / d.frequency_hz).toFixed(3) + "s";
+      }
+
+      $("status-msg").textContent = d.message || "—";
+      const badge = $("severity-badge");
+      badge.textContent = (d.severity_display || sev).toUpperCase();
+
+      const pct = Math.round((d.intensity || 0) * 100);
+      $("intensity-pct").textContent = pct + "%";
+      $("intensity-bar").style.width = pct + "%";
+
+      $("m-freq").textContent = (d.frequency_hz || 0).toFixed(0) + " Hz";
+      $("m-pattern").textContent = ({off:"Desligado",pulse:"Pulsado",continuous:"Contínuo"})[d.pattern] || "—";
+      $("m-alerts").textContent = d.total_alerts ?? 0;
+
+      // flash de tela em alerta forte
+      $("screenflash").classList.toggle("on", sev === "alert" && d.intensity >= 0.85);
+
+      if (d.last_event_at && d.last_event_at !== lastEventAt) {
+        lastEventAt = d.last_event_at;
+        loadHistory();
+      }
+    }
+
+    function setConn(live) {
+      conn.classList.toggle("live", live);
+      conn.classList.toggle("down", !live);
+      $("conn-text").textContent = live ? "ao vivo · polling " + POLL_MS + "ms" : "sem conexão";
+    }
+
+    async function poll() {
+      try {
+        const r = await fetch("/api/device/state", { cache: "no-store" });
+        if (!r.ok) throw new Error(r.status);
+        applyState(await r.json());
+        setConn(true);
+      } catch (e) {
+        setConn(false);
+      }
+    }
+
+    async function loadHistory() {
+      try {
+        const r = await fetch("/api/events/history?limit=20", { cache: "no-store" });
+        if (!r.ok) return;
+        const rows = await r.json();
+        const tl = $("timeline");
+        tl.innerHTML = "";
+        for (const ev of rows) {
+          const div = document.createElement("div");
+          div.className = "ev";
+          const t = new Date(ev.received_at).toLocaleTimeString("pt-BR");
+          div.innerHTML =
+            `<span class="tag ${ev.severity}"></span>` +
+            `<span class="label">${ev.event_type_display}` +
+            `<small>EAR ${ev.ear.toFixed(2)} · MAR ${ev.mar.toFixed(2)} · vibra ${Math.round(ev.intensity*100)}%</small></span>` +
+            `<span class="when">${t}</span>`;
+          tl.appendChild(div);
+        }
+        if (rows[0]) {
+          $("m-ear").textContent = rows[0].ear.toFixed(2);
+          $("m-mar").textContent = rows[0].mar.toFixed(2);
+          $("m-consec").textContent = rows[0].consecutive_frames;
+        }
+      } catch (e) { /* silencioso */ }
+    }
+
+    function authHeaders() {
+      const h = { "Content-Type": "application/json" };
+      if (AUTH_REQUIRED) {
+        const k = sessionStorage.getItem("steering_api_key") ||
+                  prompt("X-API-Key exigida pela API:");
+        if (k) { sessionStorage.setItem("steering_api_key", k); h["X-API-Key"] = k; }
+      }
+      return h;
+    }
+
+    async function simulate(severity) {
+      await fetch("/api/device/simulate", {
+        method: "POST", headers: authHeaders(),
+        body: JSON.stringify({ severity, consecutive_frames: severity === "alert" ? 40 : 18 }),
+      }).catch(() => {});
+      poll();
+    }
+
+    async function resetDevice() {
+      await fetch("/api/device/reset", { method: "POST", headers: authHeaders() }).catch(() => {});
+      poll();
+    }
+
+    poll(); loadHistory();
+    setInterval(poll, POLL_MS);
+  </script>
+</body>
+</html>
