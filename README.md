@@ -138,15 +138,96 @@ python manage.py runserver 8001
 Abra **http://127.0.0.1:8001/** para o cockpit. Os botões *Normal / Atenção /
 Alerta / Reset* simulam eventos sem precisar do detector.
 
-### Conectar ao detector de fadiga
+---
 
-```bash
-driver-fatigue run --dashboard http://127.0.0.1:8001
-# o detector passa a postar em http://127.0.0.1:8001/api/events
+## Rodar os dois juntos (end-to-end, de verdade)
+
+Aqui a câmera detecta a fadiga e o **volante vibra no cockpit** sem nenhum
+mock — o detector posta cada evento real nesta API. São **dois processos**, cada
+um num terminal:
+
+```mermaid
+flowchart LR
+    CAM([webcam]) --> DET["Terminal 1 · driver-fatigue<br/>(detecção facial)"]
+    DET -- "POST /api/events<br/>X-API-Key" --> API["Terminal 2 · volante_api<br/>:8001"]
+    API --> COCK["Browser · cockpit :8001<br/>🛞 vibra em tempo real"]
 ```
 
-ou, via YAML do detector, `http_webhook.url = http://127.0.0.1:8001/api/events`
-(e inclua `http` na lista de `sinks`).
+### Pré-requisitos
+
+- Os **dois repositórios** clonados lado a lado:
+  - [`driver-fatigue-detector`](https://github.com/LuisHernandez1999/driver-fatigue-detector)
+  - [`volante_api`](https://github.com/LuisHernandez1999/volante_api) (este)
+- Detector instalado: dentro dele, `pip install -e ".[dev,fuzzy]"`.
+- Volante instalado: dentro dele, `pip install -r requirements.txt`.
+
+### Passo 1 — suba o volante (Terminal 1)
+
+Use a **mesma chave** nos dois lados pra autenticar o webhook (opcional em dev,
+mas é assim que funciona de verdade):
+
+```bash
+cd volante_api
+export STEERING_API_KEY=segredo123        # Windows PowerShell: $env:STEERING_API_KEY="segredo123"
+python manage.py migrate
+python manage.py runserver 8001
+```
+
+Abra **http://127.0.0.1:8001/** — o cockpit fica em repouso, esperando eventos.
+
+### Passo 2 — suba o detector apontando pro volante (Terminal 2)
+
+```bash
+cd driver-fatigue-detector
+export DRIVER_FATIGUE_WEB__API_KEY=segredo123    # MESMA chave do volante
+driver-fatigue run --dashboard http://127.0.0.1:8001
+```
+
+O detector passa a postar cada evento em `http://127.0.0.1:8001/api/events` com o
+header `X-API-Key`, que o volante valida contra `STEERING_API_KEY`.
+
+> **Sem câmera agora?** Use um vídeo:
+> `driver-fatigue run --dashboard http://127.0.0.1:8001 --source file:tests/fixtures/test_sonolency.mp4`
+
+### Passo 3 — teste
+
+Fique com o cockpit (`:8001`) aberto e **feche os olhos / boceje** na frente da
+câmera por ~2 s. Quando o detector confirma a fadiga, ele dispara o evento e o
+🛞 **começa a tremer** (azul em *warning*, vermelho em *alert*); a intensidade
+sobe quanto mais tempo você fica de olho fechado. Ao voltar ao normal — ou se o
+detector parar de enviar por mais de `STEERING_EVENT_TTL_SECONDS` (6 s) — o
+volante esfria sozinho.
+
+### Caminho alternativo (webhook genérico via YAML)
+
+Se preferir não usar o modo `--dashboard`, configure o `HttpWebhookSink` do
+detector direto:
+
+```yaml
+# config do detector
+sinks: [sound, log, http]
+http_webhook:
+  url: http://127.0.0.1:8001/api/events
+```
+
+### Não funcionou? Checklist rápido
+
+| Sintoma | Causa provável |
+|---------|----------------|
+| Cockpit não treme | Detector não está postando — confira a URL `:8001/api/events` |
+| `401` no log do detector | `STEERING_API_KEY` ≠ `DRIVER_FATIGUE_WEB__API_KEY` |
+| `400` no volante | Payload sem `severity`/`event` válido |
+| Treme e trava | Normal: depois do TTL (6 s sem eventos) ele volta ao repouso |
+
+Para inspecionar sem a câmera, simule um evento e leia o estado:
+
+```bash
+curl -X POST http://127.0.0.1:8001/api/device/simulate \
+  -H "X-API-Key: segredo123" -H "Content-Type: application/json" \
+  -d '{"severity":"alert","consecutive_frames":35}'
+
+curl http://127.0.0.1:8001/api/device/state        # deve mostrar intensity > 0
+```
 
 ---
 
